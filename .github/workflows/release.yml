@@ -1,0 +1,80 @@
+name: Release
+
+# Bumps the version in unity/vpm/package.json, commits it to master, tags it, and makes the GitHub release with the package
+# (release.zip). The changelog needs an entry for the new version.
+on:
+  workflow_dispatch:
+    inputs:
+      release_type:
+        description: Release type (none releases the version in unity/vpm/package.json as it is)
+        required: true
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+          - none
+        default: patch
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  create-release:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          fetch-depth: 0
+      - name: Configure Git
+        run: |
+          git config user.name "GitHub Actions"
+          git config user.email "actions@github.com"
+      - name: Calculate the version
+        id: version
+        env:
+          RELEASE_TYPE: ${{ inputs.release_type }}
+        run: |
+          latest_tag=$(git tag --list "v[0-9]*" --sort=-version:refname | head -n 1)
+          IFS=. read -r major minor patch <<< "$(jq -r .version unity/vpm/package.json)"
+          case $RELEASE_TYPE in
+            major) version="$((major + 1)).0.0" ;;
+            minor) version="$major.$((minor + 1)).0" ;;
+            patch) version="$major.$minor.$((patch + 1))" ;;
+            none) version="$major.$minor.$patch" ;;
+          esac
+          echo "$major.$minor.$patch -> $version (latest tag: $latest_tag)"
+          echo "latest_tag=$latest_tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+      - name: Commit the new version
+        if: inputs.release_type != 'none'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          jq --arg version "$VERSION" '.version = $version' unity/vpm/package.json > "$RUNNER_TEMP/package.json"
+          mv "$RUNNER_TEMP/package.json" unity/vpm/package.json
+          git commit -m "Bump version to $TAG" unity/vpm/package.json
+      - name: Install the compiler
+        run: npx --yes pnpm@10 install --frozen-lockfile
+      - name: Create the package
+        run: python3 unity/scripts/vpm_package.py pack --output "$RUNNER_TEMP/package"
+      - name: Push the new version
+        if: inputs.release_type != 'none'
+        run: git push origin HEAD:master
+      # GitHub makes the tag together with the release, so a failure here leaves no tag and `none` can try again.
+      - name: Create the tag and the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          LATEST_TAG: ${{ steps.version.outputs.latest_tag }}
+        run: |
+          gh release create "$TAG" "$RUNNER_TEMP/package/release.zip" \
+            --target "$(git rev-parse HEAD)" --title "ootr式雀卓 $VERSION" --generate-notes ${LATEST_TAG:+--notes-start-tag "$LATEST_TAG"}

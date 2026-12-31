@@ -1,0 +1,2 @@
+# Unity writes these files; a checkout must not change a byte of what the package ships.
+unity/vpm/** -text

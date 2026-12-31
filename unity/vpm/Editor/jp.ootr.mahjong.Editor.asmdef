@@ -1,0 +1,7 @@
+{
+  "name": "jp.ootr.mahjong.Editor",
+  "rootNamespace": "jp.ootr.mahjong.Editor",
+  "references": [],
+  "includePlatforms": ["Editor"],
+  "autoReferenced": false
+}

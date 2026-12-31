@@ -1,0 +1,1 @@
+export { ChiitoitsuYaku } from "./ChiitoitsuYaku";
